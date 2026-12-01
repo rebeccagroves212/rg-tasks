@@ -1,30 +1,27 @@
-const CACHE_NAME = 'tasks-app-2026.12.01.1';
-const ASSETS = [
-  './', './index.html', './app.js', './config.js', './manifest.json',
-  './icon.jpg', './icon-192.png', './icon-512.png'
-];
-
-self.addEventListener('install', event => {
-  event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(ASSETS)).then(() => self.skipWaiting()));
+const CACHE_NAME = 'tasks-app-2026.12.01.2';
+const ASSETS = ['./','./index.html','./release-2026.12.01.2.html','./config.2026.12.01.2.js','./app.2026.12.01.2.js','./config.js','./app.js','./manifest.json','./icon.jpg','./icon-192.png','./icon-512.png'];
+const scope = self.registration.scope;
+const allowed = new Set(ASSETS.map(path => new URL(path,scope).pathname));
+self.addEventListener('install',event=>{
+  event.waitUntil(caches.open(CACHE_NAME).then(cache=>cache.addAll(ASSETS.map(path=>new Request(new URL(path,scope),{cache:'reload'})))).then(()=>self.skipWaiting()));
 });
-
-self.addEventListener('activate', event => {
-  event.waitUntil(
-    caches.keys()
-      .then(keys => Promise.all(keys.filter(key => key !== CACHE_NAME).map(key => caches.delete(key))))
-      .then(() => self.clients.claim())
-  );
+self.addEventListener('activate',event=>{
+  event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith('tasks-app-')&&key!==CACHE_NAME).map(key=>caches.delete(key)))).then(()=>self.clients.claim()));
 });
-
-self.addEventListener('fetch', event => {
-  if (event.request.method !== 'GET') return;
-  event.respondWith(
-    fetch(event.request)
-      .then(response => {
-        const copy = response.clone();
-        caches.open(CACHE_NAME).then(cache => cache.put(event.request, copy));
-        return response;
-      })
-      .catch(() => caches.match(event.request))
-  );
+self.addEventListener('fetch',event=>{
+  const request=event.request,url=new URL(request.url);
+  if(request.method!=='GET'||url.origin!==self.location.origin||!url.href.startsWith(scope)||!allowed.has(url.pathname))return;
+  event.respondWith((async()=>{
+    const cache=await caches.open(CACHE_NAME);
+    try{
+      const response=await fetch(request,{cache:'no-cache'});
+      if(response.ok){await cache.put(request,response.clone());return response;}
+      return (await cache.match(request,{ignoreSearch:true}))||response;
+    }catch(error){
+      const cached=await cache.match(request,{ignoreSearch:true});
+      if(cached)return cached;
+      if(request.mode==='navigate'){const home=await cache.match(new URL('./index.html',scope));if(home)return home;}
+      throw error;
+    }
+  })());
 });
